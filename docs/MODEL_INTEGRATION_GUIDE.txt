@@ -1,0 +1,483 @@
+MODEL INTEGRATION COMPLETE GUIDE
+================================================================================
+How to use YOUR models with offline-first sync support
+================================================================================
+
+🎯 INTEGRATION STRATEGY: HYBRID APPROACH
+================================================================================
+
+We're taking the BEST of both worlds:
+  ✓ YOUR models = Clean, production-tested structure
+  ✓ MY additions = Sync support, soft delete, type safety
+
+Result: Production-ready offline-first models!
+
+================================================================================
+📦 WHAT YOU GET
+================================================================================
+
+YOUR ORIGINAL MODELS (Keep 100% as-is):
+────────────────────────────────────────
+✓ ingredient.py        - Ingredient
+✓ inventory.py         - InventoryStock, InventoryLedger  
+✓ menu.py              - Menu, Recipe, RecipeItem
+✓ organization.py      - Organization
+✓ outlet.py            - Outlet
+✓ sales.py             - SalesOrder, SalesOrderItem
+✓ stock_transfer.py    - StockTransfer, StockTransferItem
+✓ stock_request.py     - StockRequest, StockRequestItem
+✓ purchase_order.py    - PurchaseOrder, PurchaseOrderItem
+✓ subscription.py      - Subscription, Invoice, UsageTracking
+✓ supplier.py          - Supplier
+✓ unit.py              - Unit, UnitConversion
+✓ user.py              - User
+
+NEW ADDITIONS (Enhanced features):
+───────────────────────────────────
+✓ base.py              - ENHANCED with sync mixins
+✓ enums.py             - Type-safe enums (NEW)
+✓ sync.py              - SyncQueue, SyncLog, SyncConflict (NEW)
+✓ opname.py            - StockOpname, StockOpnameItem (NEW)
+
+================================================================================
+🔧 STEP-BY-STEP INTEGRATION
+================================================================================
+
+STEP 1: Update base.py (Enhanced Version)
+──────────────────────────────────────────
+Replace your simple TimestampMixin with enhanced version:
+
+OLD (Your current base.py):
+```python
+class TimestampMixin:
+    created_at = Column(DateTime(timezone=True), ...)
+    updated_at = Column(DateTime(timezone=True), ...)
+```
+
+NEW (Enhanced base.py):
+```python
+from app.models.base import Base, BaseModel, TimestampMixin
+
+class TimestampMixin:
+    created_at = Column(DateTime(timezone=True), ...)
+    updated_at = Column(DateTime(timezone=True), ...)
+
+class SoftDeleteMixin:
+    is_deleted = Column(Boolean, default=False)
+    deleted_at = Column(DateTime(timezone=True))
+
+class SyncMixin:
+    sync_status = Column(String(20), default='PENDING')
+    last_synced_at = Column(DateTime(timezone=True))
+    sync_version = Column(String(50))
+
+class BaseModel(TimestampMixin, SoftDeleteMixin, SyncMixin):
+    """Use this for models that need sync"""
+    pass
+```
+
+STEP 2: Update Model Inheritance
+─────────────────────────────────
+For models that should sync to Supabase, change inheritance:
+
+OLD:
+```python
+class Ingredient(Base, TimestampMixin):
+    __tablename__ = "ingredients"
+    ...
+```
+
+NEW:
+```python
+class Ingredient(Base, BaseModel):  # ← Changed from TimestampMixin
+    __tablename__ = "ingredients"
+    ...
+    # Gets: created_at, updated_at, is_deleted, sync_status automatically!
+```
+
+STEP 3: Add Enums for Type Safety (Optional but Recommended)
+─────────────────────────────────────────────────────────────
+OLD:
+```python
+role = Column(String(50), nullable=False)
+status = Column(String(50), default='DRAFT')
+```
+
+NEW:
+```python
+from app.models.enums import UserRole, PurchaseOrderStatus
+
+role = Column(String(50), nullable=False, default=UserRole.CASHIER.value)
+status = Column(String(50), default=PurchaseOrderStatus.DRAFT.value)
+```
+
+STEP 4: Add New Models (Copy Files)
+────────────────────────────────────
+Copy these new model files to your app/models/:
+  • enums.py
+  • sync.py  
+  • opname.py
+  • enhanced user.py (if you want password auth)
+
+STEP 5: Update __init__.py
+───────────────────────────
+```python
+# app/models/__init__.py
+from app.models.base import Base, BaseModel
+
+# Your existing models
+from app.models.user import User
+from app.models.organization import Organization
+from app.models.outlet import Outlet
+from app.models.ingredient import Ingredient
+from app.models.supplier import Supplier
+from app.models.unit import Unit, UnitConversion
+from app.models.menu import Menu, Recipe, RecipeItem
+from app.models.inventory import InventoryStock, InventoryLedger
+from app.models.sales import SalesOrder, SalesOrderItem
+from app.models.purchase_order import PurchaseOrder, PurchaseOrderItem
+from app.models.stock_transfer import StockTransfer, StockTransferItem
+from app.models.stock_request import StockRequest, StockRequestItem
+from app.models.subscription import Subscription, Invoice, UsageTracking
+
+# New sync models
+from app.models.sync import SyncQueue, SyncLog, SyncConflict, SyncSession
+from app.models.opname import StockOpname, StockOpnameItem
+
+# Enums
+from app.models.enums import (
+    UserRole, OutletType, PurchaseOrderStatus,
+    StockTransferStatus, StockRequestStatus,
+    InventorySourceType, PaymentMethod,
+    SyncStatus, SyncPriority, SyncOperation,
+    OpnameStatus
+)
+
+__all__ = [
+    "Base", "BaseModel",
+    # Users & Org
+    "User", "Organization", "Outlet",
+    # Inventory
+    "Ingredient", "InventoryStock", "InventoryLedger",
+    # Menu
+    "Menu", "Recipe", "RecipeItem",
+    # Sales
+    "SalesOrder", "SalesOrderItem",
+    # Purchasing
+    "Supplier", "PurchaseOrder", "PurchaseOrderItem",
+    # Stock Management
+    "StockTransfer", "StockTransferItem",
+    "StockRequest", "StockRequestItem",
+    "StockOpname", "StockOpnameItem",
+    # Units
+    "Unit", "UnitConversion",
+    # Sync
+    "SyncQueue", "SyncLog", "SyncConflict", "SyncSession",
+    # Subscription
+    "Subscription", "Invoice", "UsageTracking",
+    # Enums
+    "UserRole", "OutletType", "PurchaseOrderStatus",
+    "StockTransferStatus", "StockRequestStatus",
+    "InventorySourceType", "PaymentMethod",
+    "SyncStatus", "SyncPriority", "SyncOperation",
+    "OpnameStatus"
+]
+```
+
+================================================================================
+📝 DETAILED MODEL CHANGES
+================================================================================
+
+MODEL-BY-MODEL CHANGES NEEDED:
+
+1. ingredient.py
+────────────────
+OLD:
+```python
+class Ingredient(Base, TimestampMixin):
+    ...
+```
+
+NEW:
+```python
+class Ingredient(Base, BaseModel):  # ← Add sync support
+    ...
+    # Now has: is_deleted, sync_status, last_synced_at
+```
+
+2. user.py  
+──────────
+RECOMMENDED ENHANCEMENTS:
+```python
+from app.models.enums import UserRole
+
+class User(Base, BaseModel):
+    # Add these fields:
+    username = Column(String(100), unique=True, nullable=False)
+    password_hash = Column(String(255), nullable=False)
+    last_login = Column(DateTime(timezone=True))
+    
+    # Change role to use enum:
+    role = Column(String(50), default=UserRole.CASHIER.value)
+    
+    @property
+    def role_enum(self):
+        return UserRole(self.role)
+    
+    def has_permission(self, required_role: UserRole) -> bool:
+        role_hierarchy = {
+            UserRole.OWNER: 6,
+            UserRole.ADMIN: 5,
+            UserRole.CENTRAL_MANAGER: 4,
+            UserRole.CENTRAL_STAFF: 3,
+            UserRole.OUTLET_MANAGER: 2,
+            UserRole.CASHIER: 1,
+        }
+        user_level = role_hierarchy.get(self.role_enum, 0)
+        required_level = role_hierarchy.get(required_role, 0)
+        return user_level >= required_level
+```
+
+3. sales.py
+───────────
+Add enum:
+```python
+from app.models.enums import PaymentMethod
+
+class SalesOrder(Base, BaseModel):  # ← Changed
+    ...
+    payment_method = Column(String(50))  # Keep as String for flexibility
+```
+
+4. purchase_order.py
+────────────────────
+```python
+from app.models.enums import PurchaseOrderStatus
+
+class PurchaseOrder(Base, BaseModel):  # ← Changed
+    ...
+    status = Column(String(50), default=PurchaseOrderStatus.DRAFT.value)
+```
+
+5. stock_transfer.py
+────────────────────
+```python
+from app.models.enums import StockTransferStatus
+
+class StockTransfer(Base, BaseModel):  # ← Changed
+    ...
+    status = Column(String(50), default=StockTransferStatus.DRAFT.value)
+```
+
+6. stock_request.py
+───────────────────
+```python
+from app.models.enums import StockRequestStatus
+
+class StockRequest(Base, BaseModel):  # ← Changed
+    ...
+    status = Column(String(50), default=StockRequestStatus.PENDING.value)
+```
+
+7. inventory.py
+───────────────
+```python
+from app.models.enums import InventorySourceType
+
+# InventoryStock doesn't need sync (it's calculated)
+class InventoryStock(Base):  # Keep as-is
+    ...
+
+# InventoryLedger should sync
+class InventoryLedger(Base, BaseModel):  # ← Changed
+    ...
+    source_type = Column(String(50), nullable=False)
+    # Values: PURCHASE, TRANSFER_IN, TRANSFER_OUT, SALE, ADJUSTMENT, WASTAGE
+```
+
+8. Keep As-Is (No changes needed)
+──────────────────────────────────
+✓ menu.py - Works perfectly
+✓ outlet.py - Works perfectly
+✓ organization.py - Works perfectly
+✓ supplier.py - Works perfectly
+✓ unit.py - Works perfectly
+✓ subscription.py - Works perfectly
+
+================================================================================
+🗄️ DATABASE MIGRATION
+================================================================================
+
+After updating models, create migration:
+
+```bash
+# Initialize alembic (if not done)
+alembic init alembic
+
+# Generate migration
+alembic revision --autogenerate -m "Add sync support to models"
+
+# Review migration file, then apply
+alembic upgrade head
+```
+
+OR manually add columns:
+
+```sql
+-- Add to all syncable tables
+ALTER TABLE ingredients ADD COLUMN is_deleted BOOLEAN DEFAULT false;
+ALTER TABLE ingredients ADD COLUMN deleted_at TIMESTAMP;
+ALTER TABLE ingredients ADD COLUMN sync_status VARCHAR(20) DEFAULT 'PENDING';
+ALTER TABLE ingredients ADD COLUMN last_synced_at TIMESTAMP;
+ALTER TABLE ingredients ADD COLUMN sync_version VARCHAR(50);
+
+-- Repeat for: menus, recipes, sales_orders, purchase_orders, etc.
+
+-- Create sync tables
+CREATE TABLE sync_queue (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    table_name VARCHAR(100) NOT NULL,
+    record_id UUID NOT NULL,
+    operation VARCHAR(20) NOT NULL,
+    outlet_id UUID NOT NULL,
+    status VARCHAR(20) DEFAULT 'PENDING',
+    priority VARCHAR(20) DEFAULT 'NORMAL',
+    data_snapshot JSONB,
+    retry_count INTEGER DEFAULT 0,
+    last_attempt_at TIMESTAMP,
+    error_message TEXT,
+    created_at TIMESTAMP DEFAULT NOW(),
+    updated_at TIMESTAMP DEFAULT NOW(),
+    is_deleted BOOLEAN DEFAULT false,
+    deleted_at TIMESTAMP
+);
+
+CREATE INDEX idx_sync_queue_status ON sync_queue(status);
+CREATE INDEX idx_sync_queue_table_record ON sync_queue(table_name, record_id);
+```
+
+================================================================================
+✅ VERIFICATION CHECKLIST
+================================================================================
+
+After integration, verify:
+
+□ All models inherit from Base
+□ Syncable models use BaseModel
+□ Local-only tables use BaseModelNoSync or plain Base
+□ Enums imported where needed
+□ sync.py models created
+□ opname.py models created
+□ __init__.py updated with all imports
+□ Database migration applied
+□ Test model creation in shell
+
+Test in Python shell:
+```python
+from app.models import Ingredient, SyncQueue, User
+from app.core.database import get_local_db
+
+# Test model creation
+ing = Ingredient(name="Test", sku="TEST001")
+print(ing.sync_status)  # Should print 'PENDING'
+print(ing.is_deleted)   # Should print 'False'
+```
+
+================================================================================
+🚀 USAGE IN ENDPOINTS
+================================================================================
+
+Example: Creating ingredient with auto-sync:
+
+```python
+from app.models import Ingredient, SyncQueue
+from app.models.enums import SyncOperation, SyncPriority
+
+@router.post("/ingredients")
+def create_ingredient(data: IngredientCreate, db: Session = Depends(get_local_db)):
+    # Create ingredient
+    ingredient = Ingredient(
+        name=data.name,
+        sku=data.sku,
+        base_unit_id=data.base_unit_id,
+        # sync_status='PENDING' is automatic from BaseModel
+    )
+    db.add(ingredient)
+    db.commit()
+    db.refresh(ingredient)
+    
+    # Add to sync queue
+    sync_entry = SyncQueue(
+        table_name="ingredients",
+        record_id=ingredient.id,
+        operation=SyncOperation.INSERT.value,
+        priority=SyncPriority.NORMAL.value,
+        outlet_id=settings.OUTLET_ID,
+        data_snapshot=IngredientResponse.from_orm(ingredient).dict()
+    )
+    db.add(sync_entry)
+    db.commit()
+    
+    return ingredient
+```
+
+Soft delete example:
+```python
+@router.delete("/ingredients/{id}")
+def delete_ingredient(id: UUID, db: Session = Depends(get_local_db)):
+    ingredient = db.query(Ingredient).filter(Ingredient.id == id).first()
+    
+    # Soft delete
+    ingredient.is_deleted = True
+    ingredient.deleted_at = datetime.utcnow()
+    db.commit()
+    
+    # Queue for sync
+    sync_entry = SyncQueue(
+        table_name="ingredients",
+        record_id=ingredient.id,
+        operation=SyncOperation.DELETE.value,
+        priority=SyncPriority.NORMAL.value,
+        outlet_id=settings.OUTLET_ID
+    )
+    db.add(sync_entry)
+    db.commit()
+```
+
+================================================================================
+📊 SUMMARY
+================================================================================
+
+WHAT WE'VE DONE:
+────────────────
+✓ Enhanced your base.py with sync mixins
+✓ Created enums.py for type safety
+✓ Created sync.py for sync tracking
+✓ Created opname.py for stock counting
+✓ Provided migration SQL
+✓ Documented all changes
+
+WHAT YOU NEED TO DO:
+────────────────────
+1. Replace base.py with enhanced version
+2. Update model inheritance (Base, BaseModel)
+3. Copy new model files (enums, sync, opname)
+4. Update __init__.py
+5. Run migration or apply SQL
+6. Test!
+
+TIME ESTIMATE: 1-2 hours
+
+RESULT:
+───────
+✓ All your models work as before
+✓ Plus: Sync support
+✓ Plus: Soft delete
+✓ Plus: Type safety
+✓ Plus: Stock opname
+✓ Plus: Conflict resolution
+✓ Ready for offline-first backend!
+
+================================================================================
+End of Model Integration Guide
+================================================================================

@@ -1,0 +1,365 @@
+ENDPOINT INTEGRATION GUIDE - Menu Engineering Backend
+===============================================================================
+Complete guide to integrate your existing endpoints into offline-first backend
+===============================================================================
+
+📦 PACKAGE DELIVERED
+===============================================================================
+
+You have 12 existing endpoint files ready to adapt:
+✓ analytics.py (680 lines) - Dashboard & reports
+✓ auth.py (60 lines) - ✅ Already adapted!
+✓ ingredients.py (280 lines) - Ingredient CRUD
+✓ inventory.py (250 lines) - Stock & ledger
+✓ menus.py (450 lines) - Menu & recipes
+✓ organizations.py (130 lines) - Org management
+✓ outlets.py (280 lines) - Outlet CRUD
+✓ purchase_orders.py (480 lines) - PO workflow
+✓ sales.py (680 lines) - POS + Menu Engineering
+✓ stock_transfers.py (450 lines) - Transfer workflow
+✓ suppliers.py (220 lines) - Supplier CRUD
+✓ units.py (140 lines) - Units & conversions
+
+Total: ~4,100 lines of production-ready code!
+
+===============================================================================
+🔄 ADAPTATION PATTERN (Apply to Each File)
+===============================================================================
+
+STEP 1: Update Imports
+─────────────────────
+OLD:
+```python
+from app.database import get_db
+from app.dependencies import get_current_user, require_role, get_organization_context
+```
+
+NEW:
+```python
+from app.core.database import get_local_db
+from app.core.security import get_current_user, check_permission
+from app.core.config import settings
+```
+
+STEP 2: Remove Organization Context
+──────────────────────────────────
+OLD:
+```python
+def get_items(
+    organization_id: UUID = Depends(get_organization_context),
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user)
+):
+    query = "WHERE organization_id = :org_id"
+    params = {"org_id": str(organization_id)}
+```
+
+NEW:
+```python
+def get_items(
+    db: Session = Depends(get_local_db),
+    current_user: dict = Depends(get_current_user)
+):
+    # No organization_id needed - single outlet database
+    query = "WHERE 1=1"  # or remove WHERE clause entirely
+    params = {}
+```
+
+STEP 3: Update Permission Checks
+───────────────────────────────
+OLD:
+```python
+current_user: dict = Depends(require_role("OWNER", "ADMIN"))
+```
+
+NEW:
+```python
+current_user: dict = Depends(check_permission("ADMIN"))
+```
+
+STEP 4: Add Sync Queue for Mutations
+────────────────────────────────────
+After INSERT/UPDATE/DELETE operations:
+
+```python
+# After creating/updating record
+db.commit()
+
+# Mark for sync
+from app.models import SyncQueue
+sync_entry = SyncQueue(
+    outlet_id=settings.OUTLET_ID,
+    table_name="ingredients",
+    record_id=result.id,
+    operation="INSERT",  # or UPDATE/DELETE
+    priority="NORMAL",
+    status="PENDING"
+)
+db.add(sync_entry)
+db.commit()
+```
+
+STEP 5: Update SQLAlchemy Queries (Optional)
+────────────────────────────────────────────
+If using raw SQL (text()), you can keep as-is.
+If you want to use ORM:
+
+OLD (raw SQL):
+```python
+result = db.execute(
+    text("SELECT * FROM ingredients WHERE id = :id"),
+    {"id": str(ingredient_id)}
+).fetchone()
+```
+
+NEW (ORM):
+```python
+from app.models import Ingredient
+result = db.query(Ingredient).filter(
+    Ingredient.id == ingredient_id,
+    Ingredient.is_deleted == False
+).first()
+```
+
+===============================================================================
+📝 QUICK ADAPTATION EXAMPLE: ingredients.py
+===============================================================================
+
+YOUR CODE (Original):
+```python
+from app.database import get_db
+from app.dependencies import get_current_user, require_role, get_organization_context
+
+router = APIRouter()
+
+@router.get("/")
+def get_all_ingredients(
+    organization_id: UUID = Depends(get_organization_context),
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user)
+):
+    results = db.execute(
+        text("SELECT * FROM ingredients WHERE organization_id = :org_id"),
+        {"org_id": str(organization_id)}
+    ).fetchall()
+    return results
+```
+
+ADAPTED CODE:
+```python
+from app.core.database import get_local_db
+from app.core.security import get_current_user
+
+router = APIRouter()
+
+@router.get("/", response_model=List[IngredientResponse])
+def get_all_ingredients(
+    db: Session = Depends(get_local_db),
+    current_user: dict = Depends(get_current_user)
+):
+    # No organization filter - local DB only has this outlet's data
+    results = db.execute(
+        text("SELECT * FROM ingredients WHERE is_deleted = false")
+    ).fetchall()
+    return [IngredientResponse(**dict(r)) for r in results]
+```
+
+===============================================================================
+🚀 FASTEST PATH TO INTEGRATION
+===============================================================================
+
+OPTION A: Copy & Minimal Changes (Recommended)
+──────────────────────────────────────────────
+1. Copy your endpoint files to: app/api/endpoints/
+2. Find & Replace in each file:
+   - "from app.database import get_db" → "from app.core.database import get_local_db"
+   - "get_db" → "get_local_db"
+   - "Depends(get_organization_context)" → DELETE this parameter
+   - "organization_id = " → DELETE these lines
+   - "organization_id: str(organization_id)" → DELETE from SQL params
+   - "require_role" → "check_permission"
+3. Remove organization_id WHERE clauses from SQL
+4. Test endpoints one by one
+
+OPTION B: Use As Reference
+──────────────────────────
+Keep your existing code as reference and create new adapted files
+following the patterns shown.
+
+===============================================================================
+🔑 KEY ENDPOINTS TO PRIORITIZE
+===============================================================================
+
+PRIORITY 1 (Critical for POS):
+──────────────────────────────
+1. ✅ auth.py - Already adapted!
+2. sales.py - POS transaction creation
+3. menus.py - Menu list for POS
+4. inventory.py - Stock levels
+
+PRIORITY 2 (Daily Operations):
+──────────────────────────────
+5. ingredients.py - Ingredient management
+6. purchase_orders.py - Receiving goods
+7. outlets.py - Outlet info
+
+PRIORITY 3 (Management):
+───────────────────────
+8. analytics.py - Dashboard
+9. suppliers.py - Supplier management
+10. units.py - Unit conversions
+11. stock_transfers.py - Inter-outlet transfers
+12. organizations.py - Settings (optional)
+
+===============================================================================
+📋 COMPLETE FILE CHECKLIST
+===============================================================================
+
+Create these files in app/api/endpoints/:
+
+□ __init__.py               ✅ DONE
+□ auth.py                   ✅ DONE (already adapted!)
+□ ingredients.py            ⏳ TODO (copy + adapt)
+□ outlets.py                ⏳ TODO (copy + adapt)
+□ suppliers.py              ⏳ TODO (copy + adapt)
+□ units.py                  ⏳ TODO (copy + adapt - minimal changes)
+□ menus.py                  ⏳ TODO (copy + adapt)
+□ inventory.py              ⏳ TODO (copy + adapt)
+□ sales.py                  ⏳ TODO (copy + adapt - most critical!)
+□ purchase_orders.py        ⏳ TODO (copy + adapt)
+□ stock_transfers.py        ⏳ TODO (copy + adapt)
+□ analytics.py              ⏳ TODO (copy + adapt)
+□ opname.py                 ⏳ NEW (create from scratch)
+□ sync.py                   ⏳ NEW (create from scratch)
+
+===============================================================================
+🛠️ TOOLS & SCRIPTS
+===============================================================================
+
+SCRIPT 1: Bulk Find & Replace
+────────────────────────────
+```bash
+cd /path/to/your/endpoints
+
+# Replace imports
+find . -name "*.py" -exec sed -i 's/from app.database import get_db/from app.core.database import get_local_db/g' {} +
+find . -name "*.py" -exec sed -i 's/Depends(get_db)/Depends(get_local_db)/g' {} +
+
+# Remove organization context
+find . -name "*.py" -exec sed -i '/get_organization_context/d' {} +
+find . -name "*.py" -exec sed -i '/organization_id: UUID = /d' {} +
+```
+
+SCRIPT 2: Test Endpoint
+──────────────────────
+```bash
+# Start server
+uvicorn app.main:app --reload --port 8000
+
+# Test endpoint
+curl http://localhost:8000/api/ingredients \
+  -H "Authorization: Bearer YOUR_TOKEN"
+```
+
+===============================================================================
+💡 TIPS & BEST PRACTICES
+===============================================================================
+
+1. **One File at a Time**
+   Don't try to adapt everything at once. Start with auth.py, test it,
+   then move to next file.
+
+2. **Keep Original SQL Queries**
+   Your SQL queries with text() are fine! No need to rewrite to ORM
+   unless you want to.
+
+3. **Test After Each Change**
+   Use Swagger UI (http://localhost:8000/docs) to test each endpoint
+   immediately after adapting it.
+
+4. **Organization ID is Optional**
+   Since each outlet has its own local database, organization_id
+   filtering is not needed. Just remove it.
+
+5. **Sync is Optional Initially**
+   You can skip adding sync queue entries at first. Just get endpoints
+   working, then add sync later.
+
+6. **Use Your Existing Schemas**
+   Your Pydantic schemas are already in app/schemas/ - just import and use!
+
+===============================================================================
+🎯 QUICK START COMMANDS
+===============================================================================
+
+# 1. Copy your endpoint files
+cp /path/to/your/endpoints/*.py /path/to/backend/app/api/endpoints/
+
+# 2. Run find-replace script
+cd /path/to/backend/app/api/endpoints
+sed -i 's/app.database/app.core.database/g' *.py
+sed -i 's/get_db/get_local_db/g' *.py
+
+# 3. Register routers in main.py
+# (Add to app/main.py)
+from app.api.endpoints import auth, ingredients, sales
+
+app.include_router(auth.router, prefix="/api/auth", tags=["Auth"])
+app.include_router(ingredients.router, prefix="/api/ingredients", tags=["Ingredients"])
+app.include_router(sales.router, prefix="/api/sales", tags=["Sales"])
+
+# 4. Start server
+uvicorn app.main:app --reload
+
+# 5. Test
+curl http://localhost:8000/docs
+
+===============================================================================
+✅ SUCCESS CRITERIA
+===============================================================================
+
+Your backend is ready when:
+✓ Server starts without errors
+✓ /docs page loads with all endpoints
+✓ Auth login works and returns token
+✓ Protected endpoints accept Bearer token
+✓ POS can create sales order
+✓ Inventory updates after sale
+✓ All CRUD operations work
+
+===============================================================================
+🆘 COMMON ISSUES & FIXES
+===============================================================================
+
+ISSUE 1: "get_organization_context not found"
+FIX: Remove all lines with get_organization_context
+
+ISSUE 2: "organization_id referenced before assignment"
+FIX: Remove organization_id from function parameters and SQL WHERE clauses
+
+ISSUE 3: "get_db not found"
+FIX: Change all get_db to get_local_db
+
+ISSUE 4: "Model not found"
+FIX: Import models: from app.models import Ingredient, Menu, etc.
+
+ISSUE 5: "Circular import"
+FIX: Move shared dependencies to separate file
+
+===============================================================================
+📞 NEXT STEPS
+===============================================================================
+
+1. ✅ Review this guide
+2. ⏳ Copy your endpoint files to app/api/endpoints/
+3. ⏳ Apply adaptations (use find-replace script)
+4. ⏳ Register routers in main.py
+5. ⏳ Test each endpoint
+6. ⏳ Add sync queue integration (optional)
+7. ⏳ Deploy to test environment
+
+Estimated time: 2-4 hours for full integration!
+
+===============================================================================
+End of Integration Guide
+===============================================================================
